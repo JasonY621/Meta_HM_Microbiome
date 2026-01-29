@@ -1,0 +1,108 @@
+# 加载必要的包
+library(readxl)
+library(ggplot2)
+
+# "EE" can be changed to NE-S
+file_path <- "E:/correlation pair.xlsx"
+data <- read_excel(file_path, sheet = "EE-S")
+
+
+#
+XX <- data$TN
+RR <- data$RNRR
+
+# 计算数据点的数量
+n_points <- nrow(data)
+
+# 拟合普通的一次函数（包含截距）
+model <- lm(RR ~ XX, data = data)
+
+# 获取模型摘要
+model_summary <- summary(model)
+
+# 提取统计量
+r_squared <- model_summary$r.squared
+p_value <- model_summary$coefficients[2,4]  # XX系数的p值
+intercept <- model_summary$coefficients[1,1]  # 截距
+slope <- model_summary$coefficients[2,1]  # 斜率
+
+# 计算残差和预测值
+data$residuals <- residuals(model)  # 残差值
+data$fitted <- fitted(model)        # 每个点的预测值
+
+# 创建预测数据
+pred_data <- data.frame(XX = seq(min(XX), max(XX), length.out = 100))
+predictions <- predict(model, newdata = pred_data, interval = "confidence")
+pred_data$RR <- predictions[, "fit"]
+pred_data$lwr <- predictions[, "lwr"]
+pred_data$upr <- predictions[, "upr"]
+
+# 可视化拟合结果（包含残差）
+ggplot(data, aes(x = XX, y = RR)) +
+  # 残差线段（观测值到拟合线的垂直线）
+  geom_segment(
+    aes(xend = XX, yend = fitted),
+    color = "#d65f5f",      # 残差线颜色（红色）
+    alpha = 0.6,
+    linetype = "dashed",    # 虚线
+    linewidth = 0.8
+  ) +
+  # 数据点
+  geom_point(
+    shape = 16,           # 实心圆
+    color = "#e77a34",    # 边框颜色
+    alpha = 0.8,
+    size = 4,             # 点的大小
+    stroke = 0.8          # 边框粗细
+  ) +
+  # 置信区间
+  geom_ribbon(
+    data = pred_data,
+    aes(ymin = lwr, ymax = upr),
+    fill = "#3f82ac",      # 置信区间填充颜色
+    alpha = 0.18           # 透明度
+  ) +
+  # 拟合线
+  geom_line(
+    data = pred_data,
+    aes(y = RR),
+    color = "blue",
+    linewidth = 1
+  ) +
+
+  # geom_text(
+  #   aes(label = round(residuals, 3), y = RR + residuals/2),
+  #   vjust = ifelse(data$residuals > 0, -0.5, 1.5),
+  #   size = 3,
+  #   color = "#d65f5f",
+  #   fontface = "italic"
+  # ) +
+  #coord_cartesian(xlim = c(.5, 0.9), ylim = c(1.2, 1.5)) +
+  theme_minimal() +
+  theme(
+    # 设置所有文本字体为Arial
+    text = element_text(family = "Arial", size = 30),
+    plot.title = element_text(family = "Arial"),
+    axis.text = element_text(family = "Arial", color = "black"),
+    legend.text = element_text(family = "Arial"),
+    legend.title = element_text(family = "Arial"),
+    
+    panel.grid = element_blank(),  # 去掉网格
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5),  # 添加坐标轴框线
+    axis.title = element_blank(),  # 去掉坐标轴标题
+    axis.ticks = element_line(color = "black", linewidth = 0.5),   # 坐标轴刻度线
+    axis.ticks.length = unit(0.2, "cm")  # 刻度线长度
+  )
+
+# 输出结果（包含残差统计）
+cat("R-squared:", round(r_squared, 4), "\n")
+cat("P-value:", format.pval(p_value, digits=4), "\n")
+cat("截距:", round(intercept, 4), "\n")
+cat("斜率:", round(slope, 4), "\n")
+cat("n =", n_points, "\n")
+cat("残差均值:", round(mean(data$residuals), 6), "\n")  # 理论上接近0
+cat("残差标准差:", round(sd(data$residuals), 4), "\n")
+
+# 可选：输出残差详细信息
+cat("\n残差值：\n")
+# print(round(data$residuals, 4))

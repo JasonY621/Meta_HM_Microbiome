@@ -1,0 +1,189 @@
+
+library(randomForest)
+library(readxl)
+library(ggplot2)
+library(dplyr)
+
+#"E" can be changed to "N"
+data <- read_excel("E:/clean observation.xlsx") %>%
+  filter(parameter_type == "E")
+
+cat("数据维度:", dim(data), "\n")
+cat("数据列名:\n")
+print(names(data))
+
+
+selected_columns <- c("PH", "OM", "TOC", "TC", "OC", "SOC", "TN", "NH4", "NO3", "AP", "AK", "AN",  "LN")
+data_selected <- data[, selected_columns]
+
+
+cat("各列数据类型:\n")
+str(data_selected)
+
+
+cat("各列前几个值:\n")
+for(col in names(data_selected)) {
+  cat(col, ":", head(data_selected[[col]]), "\n")
+}
+
+
+data_clean <- data_selected
+
+
+data_clean <- data_clean[!is.na(data_clean$LN), ]
+cat("删除LN缺失值后的数据维度:", dim(data_clean), "\n")
+
+
+for(col in names(data_clean)) {
+  if(col != "LN") {
+
+    temp_col <- as.character(data_clean[[col]])
+    
+
+    temp_col <- gsub(" ", "", temp_col) 
+    temp_col <- gsub(",", ".", temp_col)  
+    temp_col <- gsub("[^0-9.-]", "", temp_col)  
+    
+
+    data_clean[[col]] <- as.numeric(temp_col)
+    
+
+    na_count <- sum(is.na(data_clean[[col]]))
+    total_count <- length(data_clean[[col]])
+    cat("列", col, ": 转换后缺失值", na_count, "/", total_count, 
+        "(", round(na_count/total_count*100, 1), "%)\n")
+  }
+}
+
+
+cat("转换后的数据类型:\n")
+print(sapply(data_clean, class))
+
+
+cat("转换后的数据摘要:\n")
+print(summary(data_clean))
+
+
+data_imputed <- data_clean
+
+for(col in names(data_imputed)) {
+  if(col != "LN") {
+    na_index <- is.na(data_imputed[[col]])
+    if(any(na_index)) {
+      col_mean <- mean(data_imputed[[col]], na.rm = TRUE)
+      if(!is.na(col_mean)) {
+        data_imputed[[col]][na_index] <- col_mean
+        cat("用均值", round(col_mean, 3), "填充列", col, "的", sum(na_index), "个缺失值\n")
+      } else {
+
+        data_imputed[[col]][na_index] <- 0
+        cat("用0填充列", col, "的", sum(na_index), "个缺失值\n")
+      }
+    }
+  }
+}
+
+
+data_imputed$LN <- as.numeric(as.character(data_imputed$LN))
+
+
+data_imputed <- data_imputed[!is.na(data_imputed$LN), ]
+
+cat("最终数据维度:", dim(data_imputed), "\n")
+cat("最终数据摘要:\n")
+print(summary(data_imputed))
+
+if(nrow(data_imputed) >= 5) {
+  
+
+  set.seed(123)
+  rf_model <- randomForest(
+    LN ~ .,
+    data = data_imputed,
+    ntree = 1000,
+    importance = TRUE,
+    na.action = na.roughfix  # 处理可能的剩余缺失值
+  )
+
+  cat("\n=== 随机森林模型结果 ===\n")
+  print(rf_model)
+
+  importance_matrix <- importance(rf_model)
+  importance_df <- data.frame(
+    Variable = rownames(importance_matrix),
+    IncMSE = importance_matrix[, "%IncMSE"],
+    IncNodePurity = importance_matrix[, "IncNodePurity"]
+  ) %>% arrange(desc(IncMSE))
+  
+  cat("\n=== 变量重要性排序 ===\n")
+  print(importance_df)
+  
+
+  par(mfrow = c(1, 2))
+  varImpPlot(rf_model, main = "变量重要性")
+  
+
+  ggplot(importance_df, aes(x = reorder(Variable, IncMSE), y = IncMSE)) +
+    geom_bar(stat = "identity", fill = "steelblue", alpha = 0.8) +
+    coord_flip() +
+    labs(title = "环境因子对LN的影响重要性",
+         x = "环境因子",
+         y = "重要性 (%IncMSE)") +
+    theme_minimal()
+  
+
+  ggsave("变量重要性图.png", width = 10, height = 6)
+  
+  write.csv(importance_df, "环境因子重要性排序.csv", row.names = FALSE)
+  cat("\n结果已保存到 '环境因子重要性排序.csv'\n")
+  cat("图形已保存到 '变量重要性图.png'\n")
+  
+
+  if(nrow(data_imputed) >= 10) {
+ 
+    set.seed(123)
+    train_index <- sample(1:nrow(data_imputed), 0.7 * nrow(data_imputed))
+    train_data <- data_imputed[train_index, ]
+    test_data <- data_imputed[-train_index, ]
+    
+
+    rf_train <- randomForest(
+      LN ~ .,
+      data = train_data,
+      ntree = 1000,
+      importance = TRUE
+    )
+    
+
+    predictions <- predict(rf_train, test_data)
+    
+
+    mse <- mean((predictions - test_data$LN)^2)
+    rmse <- sqrt(mse)
+    r_squared <- cor(predictions, test_data$LN)^2
+    
+    cat("\n=== 模型性能评估 ===\n")
+    cat("均方根误差 (RMSE):", round(rmse, 4), "\n")
+    cat("R平方:", round(r_squared, 4), "\n")
+    
+
+    plot_data <- data.frame(Actual = test_data$LN, Predicted = predictions)
+    ggplot(plot_data, aes(x = Actual, y = Predicted)) +
+      geom_point() +
+      geom_abline(intercept = 0, slope = 1, color = "red") +
+      labs(title = "预测值 vs 实际值",
+           x = "实际LN值", y = "预测LN值") +
+      theme_minimal()
+    
+    ggsave("预测效果图.png", width = 8, height = 6)
+    
+  } else {
+    cat("数据量较少，跳过交叉验证\n")
+  }
+  
+} else {
+  cat("数据点不足，无法建立可靠的随机森林模型\n")
+  cat("请检查数据质量，确保有足够的观测值\n")
+}
+
+par(mfrow = c(1, 1))

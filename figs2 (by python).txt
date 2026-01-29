@@ -1,0 +1,55 @@
+import os
+import pandas as pd
+import geopandas as gpd
+from pyogrio import read_dataframe
+from shapely.geometry import Point
+import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+import geodatasets
+
+import data   # 你的 microbe_data
+
+color_map = {'B': '#0005E6', 'A': '#FEA500', 'F': '#F60507', 'M': '#38A464'}
+microbe_data = data.microbe_data
+
+# land_gdf = None
+land_path = geodatasets.get_path("naturalearth.land")
+land_gdf = read_dataframe(land_path)  # 返回 GeoDataFrame
+
+df = pd.DataFrame(microbe_data, columns=['lat', 'lon', 'type'])
+gdf = gpd.GeoDataFrame(
+    df,
+    geometry=[Point(lon, lat) for lat, lon, _ in microbe_data],
+    crs='EPSG:4326'
+)
+
+fig, ax = plt.subplots(figsize=(18, 6))
+ax.set_facecolor('#b5bdc7')                         # 海洋底色
+land_gdf.plot(ax=ax, color='#9da4ad', edgecolor='none')  
+
+ax.set_xlim(-180, 180)
+ax.set_ylim(-90, 90)
+ax.set_aspect(0.55)  # 0.50~0.70 可微调压缩感
+
+for t, col in color_map.items():
+    sel = gdf[gdf['type'] == t]
+    if not sel.empty:
+        sel.plot(ax=ax, markersize=22, color=col, alpha=0.55)
+
+ax.set_xticks([]); ax.set_yticks([])
+for spine in ax.spines.values():
+    spine.set_visible(False)
+
+# 图例
+handles = [Line2D([0], [0], marker='o', linestyle='',
+                  markersize=9, markerfacecolor=color_map[k],
+                  markeredgewidth=0, alpha=0.8,
+                  label=lab)
+           for k, lab in [('B','Bacteria (B)'), ('A','AMF (A)'),
+                          ('F','Fungi (F)'), ('M','Mix (M)')]]
+ax.legend(handles=handles, loc='lower left', frameon=True, framealpha=0.9)
+
+plt.savefig('microbe_distribution_map_dark.png', dpi=300, bbox_inches='tight', pad_inches=0.02)
+plt.savefig('microbe_distribution_map_dark.pdf', bbox_inches='tight', pad_inches=0.02)
+plt.close(fig)
+print('已保存 PNG/PDF')

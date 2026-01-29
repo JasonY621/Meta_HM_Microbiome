@@ -1,0 +1,23 @@
+
+library(openxlsx)
+library(metafor)
+library(ggplot2)
+library(glmulti)
+
+# "FW" can be changed to another parameter, like CU
+data <- read.xlsx("E:/clean observed value.xlsx") %>%
+  filter(parameter_name == "FW")
+
+dat <- escalc(measure = "ROM",
+              m1i = data$Control_observation, sd1i = data$Control_SD, n1i = data$Control_N,
+              m2i = data$Treatment_observation, sd2i = data$Treatment_SD, n2i = data$Treatment_N)
+
+
+res <- rma(yi, vi, data = dat, method="REML")
+
+
+
+#funnel(res)
+funnel(res)
+
+summary(res)
